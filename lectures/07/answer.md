@@ -128,9 +128,38 @@
 <!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：
+  - `simplechat/lambda/index.py` の `inferenceConfig` の `maxTokens` を 512 → 1024 に変えた（1 行だけ）
+  - 理由：基礎で同じ質問を 6 回送ったところ、4 回が出力の上限 512 トークンで止まっていた（`stopReason: max_tokens`）。画面では分かりにくいが、回答が途中で切れていた。上限を上げて、回答が最後まで返るかを確かめる
 - plan の差分（最後の行と、変わるリソース）：
+  - `Plan: 0 to add, 1 to change, 0 to destroy.`
+  - 変わるのは `aws_lambda_function.chat`（update in-place）だけ。属性は `source_code_hash`（コードの中身の値）と `last_modified` だけが変わり、環境変数・権限・ほかのリソースは変わらない。削除・置き換えはない
+
+```text
+  # aws_lambda_function.chat will be updated in-place
+      ~ last_modified                  = "2026-12-05T13:39:00.532+0000" -> (known after apply)
+      ~ source_code_hash               = "brxEawySDbKyPxuBaYHMWxOTTst568fAsfmeVyulcu0=" -> "X58dg8qYfZn8ux+5wl9isnmggZ4zGeAg5rpLGRZPuEU="
+```
+
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`
 - 変更の前後の結果（同じ質問での違い）：
+  - Lambda を `aws lambda invoke` で直接呼び、変更前と同じ 6 回（同じ質問を 3 回＋3 往復の会話）を送って、ログの `Bedrock response` の `usage` と `stopReason` を比べた
+
+    | 質問 | 変更前（512） | 変更後（1024） |
+    |---|---|---|
+    | 単発 1 回目 | 出力 512・max_tokens | 出力 410・end_turn |
+    | 単発 2 回目 | 出力 415・end_turn | 出力 598・end_turn |
+    | 単発 3 回目 | 出力 512・max_tokens | 出力 712・end_turn |
+    | 会話 1 往復目 | 出力 512・max_tokens | 出力 461・end_turn |
+    | 会話 2 往復目 | 入力 542・出力 512・max_tokens | 入力 490・出力 530・end_turn |
+    | 会話 3 往復目 | 入力 1,073・出力 230・end_turn | 入力 1,038・出力 489・end_turn |
+
+  - 上限で切れた回答が 6 回中 4 回 → 0 回になった。上限を超えていた回答は 598・712 トークンで、1024 までは届かなかった
+  - 出力の平均は 449 → 533 トークンに増えた（前は上限で切られていた分が、最後まで出るようになった）。月額試算（20,000 回、入力 544）に当てはめると、出力 512 → 533 で $3.11 → 約 $3.21／月。費用の増え方は小さい
+  - 変更後の実行時間は 2.8〜5.1 秒（最初の 1 回は新しいコードの初回起動を含む）。出力が長くなる分、待ち時間も少し延びる
+  - 回答が長くなるので、会話を続けたときに次の質問の入力も増える。上限を上げると、1 回の費用だけでなく、その後の会話の費用も増える
 - 戻し方と、戻した結果：
+  - 戻し方：`git restore simplechat/lambda/index.py` でコードを元に戻し、もう一度 `terraform plan` → `apply` すれば、`source_code_hash` が元の値に戻る（plan は `1 to change` になるはず）
+  - 実際には、この後すぐ片付け（`terraform destroy`）をすることにしたので、コードだけを `git restore` で元に戻し（`git status` で変更なしを確認）、AWS 側はアプリごと削除した。そのため、発展1・発展2 には進んでいない
 
 ### 発展1 の記録
 
