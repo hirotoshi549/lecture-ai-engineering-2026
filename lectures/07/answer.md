@@ -80,11 +80,48 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎 / 実装（下の欄に記録）
+- やったこと：演習の STEP 5 まで終えたアプリで、動作・公開範囲・構成を確かめ、推論の月額を試算した。続けて実装で、生成の設定（`maxTokens`）を 1 か所変えて再デプロイし、前後を比べてから元に戻した
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+  - **動作**
+    - 画面から送った質問（2026-12-05 13:51 UTC）：`Using model: us.amazon.nova-lite-v1:0`、入力 2・出力 29 トークン（`stopReason: end_turn`）、`Duration: 2304.72 ms`（課金 2,604 ms、初回起動 299 ms）、メモリ 90/128 MB。共有の Bedrock への切り替え（`Switching`）は出ていない
+    - 「こんにちは」程度では試算に使えないので、アプリの Lambda を `aws lambda invoke` で直接呼び、ふつうの質問でも測った（アプリと同じ経路で Bedrock を呼ぶ。設定は `maxTokens: 512`、`temperature: 0.7`、システムプロンプトなし）
+      | 質問 | 入力 | 出力 | stopReason |
+      |---|---|---|---|
+      | 「クラウドとは何ですか？初心者向けに説明してください。」1 回目 | 16 | 512 | max_tokens |
+      | 同 2 回目 | 16 | 415 | end_turn |
+      | 同 3 回目 | 16 | 512 | max_tokens |
+      | 会話 1 往復目（同じ質問） | 16 | 512 | max_tokens |
+      | 会話 2 往復目「オンプレミスとの違いは何ですか？」 | 542 | 512 | max_tokens |
+      | 会話 3 往復目「費用を抑えるコツを3つ教えてください。」 | 1,073 | 230 | end_turn |
+    - 6 回中 4 回が出力の上限 512 トークンで止まっていた（回答が途中で切れている）。会話を続けると、それまでの質問と回答も入力に含まれるので、入力が 16 → 542 → 1,073 と増えた
+  - **公開範囲**
+    - 画面の URL（CloudFront）：URL を知っていれば誰でも画面のファイルを読み込める（地域の制限なし、HTTPS に転送）。S3 バケットは一般公開を禁止していて、CloudFront 経由でしか読めない
+    - API（API Gateway の `POST /chat`）：Cognito のログインのトークンがないと 401 で拒否される（ログインせずに `curl` で呼んで 401 を確認）。認証なしで通るのは、ブラウザの事前確認の `OPTIONS` だけ
+    - サインアップ：`allow_admin_create_user_only = true` で、画面からのサインアップはできない。ログインできるのは `allowed_emails` に書いた 1 人だけ
+    - ログインしないとできないこと：質問を送ること（Lambda と Bedrock の呼び出し）。画面は開けても、チャットは使えない。ログインしていない要求は API Gateway で止まるので、Lambda・Bedrock の料金もかからない
+  - **構成**（`terraform state list` で 44 件。うち 36 件が作ったリソース）
+    | 役割 | 作られたリソース |
+    |---|---|
+    | 画面の配信（CDN） | `aws_cloudfront_distribution`、`aws_cloudfront_origin_access_control` |
+    | 画面ファイルの保存 | `aws_s3_bucket`、`aws_s3_bucket_public_access_block`、`aws_s3_bucket_policy`、`aws_s3_bucket_cors_configuration`、`aws_s3_object`（4 件） |
+    | 利用者の認証 | `aws_cognito_user_pool`、`aws_cognito_user_pool_client`、`aws_cognito_user`（1 人） |
+    | API の入口 | `aws_api_gateway_rest_api`・`resource`・`method`（3）・`integration`（3）・`authorizer`・`deployment`・`stage` など計 17 件 |
+    | アプリの処理 | `aws_lambda_function`、`aws_lambda_permission`、`aws_iam_role`、`aws_iam_role_policy_attachment` |
+    | 回答の生成（Bedrock を呼ぶ権限） | `aws_iam_role_policy`（`bedrock:InvokeModel` ほか） |
+    | ログ | `aws_cloudwatch_log_group` |
+  - **月額試算**（推論の料金のみ）
+    - 単価：Amazon Nova Lite（us-east-1、オンデマンド）入力 $0.06・出力 $0.24 ／ 100 万トークン。AWS の料金 API（`aws pricing get-products --service-code AmazonBedrock`）で確かめた（2026-12-05）。講義資料 p.95 の値とも一致
+    - 質問数：利用者 100 人 × 1 日 10 回 × 20 日 = 20,000 回／月
+    - 1 回あたりのトークン数：上の 6 回の実測から、会話を 3 往復続ける使い方を想定し、入力は 3 往復の平均 544、出力は上限の 512 とした
+    - 推論の月額 = 20,000 ×（544 × 0.06 ＋ 512 × 0.24）÷ 1,000,000 = 20,000 × 0.0001555 ≒ **$3.11／月**
+    - 比較：講義資料 p.95 の仮定（入力 2,000・出力 500）なら $4.80／月。会話が 10 往復ほど続くと入力が 5,000 トークンを超え、入力の割合が大きくなる
+    - ほかの料金（無料利用枠を引く前の考え方）：Lambda は「実行時間 × メモリ」と回数（1 回約 2.6 秒 × 128 MB）、API Gateway は要求の数、CloudFront は転送量と要求の数、S3 は保存量と読み出し、CloudWatch Logs はログの取り込み量。この規模では推論の料金と同じくらいか小さいと考えるが、金額は計算していない
+- AI ツールを使った箇所と、自分で確かめた範囲：作業はクラウドの作業環境の AI（Claude Code）が行い、コマンドの実行・plan の読み取り・ログの集計・料金 API の照会・answer.md の下書きをした。私は、AWS へのログインの許可（iPhone でデバイスコードを承認）、メールアドレスの利用と apply の承認、画面でのログインと質問の送信、記録の内容の確認を行った
 - 気づき・疑問：
+  - 出力の上限 512 トークンで、6 回中 4 回の回答が途中で切れていた。画面からは、回答が切れたのか、そこで終わったのかが分かりにくい。ログの `stopReason` を見て初めて気づいた（実装でこれを直した）
+  - 会話を続けると入力が増えていくので、月額は「1 回の質問」ではなく「会話の長さ」で大きく変わる。履歴を何往復まで送るかを決めると、費用の上限も決めやすい
+  - 画面の URL は誰でも開けるが、API は認証で止まる。画面と API で公開範囲が違うことを、構成図だけでなく定義（`authorization = "COGNITO_USER_POOLS"`）でも確かめられた
 
 ### 実装 の記録
 
