@@ -4,23 +4,77 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "brxEawySDbKyPxuBaYHMWxOTTst568fAsfmeVyulcu0="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：E1AYPZ9NYMIY79
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401（本文は `{"message":"Unauthorized"}`）
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-05T13:51:19.832000+00:00 2026/12/05/[$LATEST]db258ed7ce9e4416aebbbee3f45ebd95 Using model: us.amazon.nova-lite-v1:0
+2026-12-05T13:51:20.576000+00:00 2026/12/05/[$LATEST]db258ed7ce9e4416aebbbee3f45ebd95 Bedrock response: {"output": {"message": {"content": [{"text": "こんにちは！今日はどのようなことをお手伝いできますか？質問や話したいことがあれば、ぜひ教えてくださいね。😊"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 2, "outputTokens": 29, "totalTokens": 31, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-05T13:51:20.592000+00:00 2026/12/05/[$LATEST]db258ed7ce9e4416aebbbee3f45ebd95 REPORT RequestId: 995537e9-a830-4d92-88c8-500c7618a2c8	Duration: 2304.72 ms	Billed Duration: 2604 ms	Memory Size: 128 MB	Max Memory Used: 90 MB	Init Duration: 299.05 ms
 ```
 
 - 気づき・疑問：
+  - plan では、作成だけの 36 件で、削除・置換は 0 件だった。Lambda に許可される操作は `bedrock:InvokeModel`・`bedrock:InvokeModelWithResponseStream` と、共有の Bedrock のロールを引き受ける `sts:AssumeRole` だった。ただし Bedrock の権限の対象（`Resource`）は `"*"` で、使うモデルに絞られていない。講義の「必要な操作だけ許す権限」に合わせるなら、使うモデルの ARN に絞れるのか知りたい
+  - ログに `Switching` の行が出ていないので、共有の Bedrock には切り替わらず、自分のアカウントの Bedrock（Nova Lite）で回答していた
+  - 1 回の質問の実行時間は約 2.3 秒（課金は 2,604 ms）で、そのうち約 0.3 秒が初回起動（`Init Duration`）だった。メモリは 128 MB のうち 90 MB を使っていた
+  - 「こんにちは」程度の短い質問では、入力 2・出力 29 トークンだった。講義の月額試算の例（入力 2,000・出力 500 トークン/回）と比べると、ずっと小さい。会話の履歴も送る仕組みなので、やり取りが続くと入力トークンが増えていくはず
+  - ログインせずに API を呼ぶと 401 が返り、Lambda のログには何も残らなかった。認証を API Gateway で止めているので、ログインしていない人の要求では Lambda や Bedrock の料金がかからない
+  - 実行した環境について：Codespaces ではなく、クラウドの作業環境（Claude Code）で実行した。Terraform 1.17.2 と AWS CLI を入れ、`aws sso login --use-device-code` の許可は手元の iPhone から行った。作業環境に別の AWS 認証情報の環境変数が入っていて、ログインしたプロファイルより優先されたため、最初は `InvalidClientTokenId` になった。環境変数の `AWS_ACCESS_KEY_ID` などは、プロファイルより先に使われると分かった。画面での確認（ログインと質問）は iPhone のブラウザで行った
 
 ## 宿題
 
