@@ -80,20 +80,86 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：実装まで（基礎・実装。発展1・発展2 は行わず、片付けた）
+- やったこと：演習の STEP 5 まで終えたアプリで、動作・公開範囲・構成を確かめ、推論の月額を試算した。続けて実装で、生成の設定（`maxTokens`）を 1 か所変えて再デプロイし、前後を比べてから元に戻した
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+  - **動作**
+    - 画面から送った質問（2026-12-05 13:51 UTC）：`Using model: us.amazon.nova-lite-v1:0`、入力 2・出力 29 トークン（`stopReason: end_turn`）、`Duration: 2304.72 ms`（課金 2,604 ms、初回起動 299 ms）、メモリ 90/128 MB。共有の Bedrock への切り替え（`Switching`）は出ていない
+    - 「こんにちは」程度では試算に使えないので、アプリの Lambda を `aws lambda invoke` で直接呼び、ふつうの質問でも測った（アプリと同じ経路で Bedrock を呼ぶ。設定は `maxTokens: 512`、`temperature: 0.7`、システムプロンプトなし）
+      | 質問 | 入力 | 出力 | stopReason |
+      |---|---|---|---|
+      | 「クラウドとは何ですか？初心者向けに説明してください。」1 回目 | 16 | 512 | max_tokens |
+      | 同 2 回目 | 16 | 415 | end_turn |
+      | 同 3 回目 | 16 | 512 | max_tokens |
+      | 会話 1 往復目（同じ質問） | 16 | 512 | max_tokens |
+      | 会話 2 往復目「オンプレミスとの違いは何ですか？」 | 542 | 512 | max_tokens |
+      | 会話 3 往復目「費用を抑えるコツを3つ教えてください。」 | 1,073 | 230 | end_turn |
+    - 6 回中 4 回が出力の上限 512 トークンで止まっていた（回答が途中で切れている）。会話を続けると、それまでの質問と回答も入力に含まれるので、入力が 16 → 542 → 1,073 と増えた
+  - **公開範囲**
+    - 画面の URL（CloudFront）：URL を知っていれば誰でも画面のファイルを読み込める（地域の制限なし、HTTPS に転送）。S3 バケットは一般公開を禁止していて、CloudFront 経由でしか読めない
+    - API（API Gateway の `POST /chat`）：Cognito のログインのトークンがないと 401 で拒否される（ログインせずに `curl` で呼んで 401 を確認）。認証なしで通るのは、ブラウザの事前確認の `OPTIONS` だけ
+    - サインアップ：`allow_admin_create_user_only = true` で、画面からのサインアップはできない。ログインできるのは `allowed_emails` に書いた 1 人だけ
+    - ログインしないとできないこと：質問を送ること（Lambda と Bedrock の呼び出し）。画面は開けても、チャットは使えない。ログインしていない要求は API Gateway で止まるので、Lambda・Bedrock の料金もかからない
+  - **構成**（`terraform state list` で 44 件。うち 36 件が作ったリソース）
+    | 役割 | 作られたリソース |
+    |---|---|
+    | 画面の配信（CDN） | `aws_cloudfront_distribution`、`aws_cloudfront_origin_access_control` |
+    | 画面ファイルの保存 | `aws_s3_bucket`、`aws_s3_bucket_public_access_block`、`aws_s3_bucket_policy`、`aws_s3_bucket_cors_configuration`、`aws_s3_object`（4 件） |
+    | 利用者の認証 | `aws_cognito_user_pool`、`aws_cognito_user_pool_client`、`aws_cognito_user`（1 人） |
+    | API の入口 | `aws_api_gateway_rest_api`・`resource`・`method`（3）・`integration`（3）・`authorizer`・`deployment`・`stage` など計 17 件 |
+    | アプリの処理 | `aws_lambda_function`、`aws_lambda_permission`、`aws_iam_role`、`aws_iam_role_policy_attachment` |
+    | 回答の生成（Bedrock を呼ぶ権限） | `aws_iam_role_policy`（`bedrock:InvokeModel` ほか） |
+    | ログ | `aws_cloudwatch_log_group` |
+  - **月額試算**（推論の料金のみ）
+    - 単価：Amazon Nova Lite（us-east-1、オンデマンド）入力 $0.06・出力 $0.24 ／ 100 万トークン。AWS の料金 API（`aws pricing get-products --service-code AmazonBedrock`）で確かめた（2026-12-05）。講義資料 p.95 の値とも一致
+    - 質問数：利用者 100 人 × 1 日 10 回 × 20 日 = 20,000 回／月
+    - 1 回あたりのトークン数：上の 6 回の実測から、会話を 3 往復続ける使い方を想定し、入力は 3 往復の平均 544、出力は上限の 512 とした
+    - 推論の月額 = 20,000 ×（544 × 0.06 ＋ 512 × 0.24）÷ 1,000,000 = 20,000 × 0.0001555 ≒ **$3.11／月**
+    - 比較：講義資料 p.95 の仮定（入力 2,000・出力 500）なら $4.80／月。会話が 10 往復ほど続くと入力が 5,000 トークンを超え、入力の割合が大きくなる
+    - ほかの料金（無料利用枠を引く前の考え方）：Lambda は「実行時間 × メモリ」と回数（1 回約 2.6 秒 × 128 MB）、API Gateway は要求の数、CloudFront は転送量と要求の数、S3 は保存量と読み出し、CloudWatch Logs はログの取り込み量。この規模では推論の料金と同じくらいか小さいと考えるが、金額は計算していない
+- AI ツールを使った箇所と、自分で確かめた範囲：作業はクラウドの作業環境の AI（Claude Code）が行い、コマンドの実行・plan の読み取り・ログの集計・料金 API の照会・answer.md の下書きをした。私は、AWS へのログインの許可（iPhone でデバイスコードを承認）、メールアドレスの利用と apply の承認、画面でのログインと質問の送信、記録の内容の確認を行った
 - 気づき・疑問：
+  - 出力の上限 512 トークンで、6 回中 4 回の回答が途中で切れていた。画面からは、回答が切れたのか、そこで終わったのかが分かりにくい。ログの `stopReason` を見て初めて気づいた（実装でこれを直した）
+  - 会話を続けると入力が増えていくので、月額は「1 回の質問」ではなく「会話の長さ」で大きく変わる。履歴を何往復まで送るかを決めると、費用の上限も決めやすい
+  - 画面の URL は誰でも開けるが、API は認証で止まる。画面と API で公開範囲が違うことを、構成図だけでなく定義（`authorization = "COGNITO_USER_POOLS"`）でも確かめられた
 
 ### 実装 の記録
 
 <!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：
+  - `simplechat/lambda/index.py` の `inferenceConfig` の `maxTokens` を 512 → 1024 に変えた（1 行だけ）
+  - 理由：基礎で同じ質問を 6 回送ったところ、4 回が出力の上限 512 トークンで止まっていた（`stopReason: max_tokens`）。画面では分かりにくいが、回答が途中で切れていた。上限を上げて、回答が最後まで返るかを確かめる
 - plan の差分（最後の行と、変わるリソース）：
+  - `Plan: 0 to add, 1 to change, 0 to destroy.`
+  - 変わるのは `aws_lambda_function.chat`（update in-place）だけ。属性は `source_code_hash`（コードの中身の値）と `last_modified` だけが変わり、環境変数・権限・ほかのリソースは変わらない。削除・置き換えはない
+
+```text
+  # aws_lambda_function.chat will be updated in-place
+      ~ last_modified                  = "2026-12-05T13:39:00.532+0000" -> (known after apply)
+      ~ source_code_hash               = "brxEawySDbKyPxuBaYHMWxOTTst568fAsfmeVyulcu0=" -> "X58dg8qYfZn8ux+5wl9isnmggZ4zGeAg5rpLGRZPuEU="
+```
+
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`
 - 変更の前後の結果（同じ質問での違い）：
+  - Lambda を `aws lambda invoke` で直接呼び、変更前と同じ 6 回（同じ質問を 3 回＋3 往復の会話）を送って、ログの `Bedrock response` の `usage` と `stopReason` を比べた
+
+    | 質問 | 変更前（512） | 変更後（1024） |
+    |---|---|---|
+    | 単発 1 回目 | 出力 512・max_tokens | 出力 410・end_turn |
+    | 単発 2 回目 | 出力 415・end_turn | 出力 598・end_turn |
+    | 単発 3 回目 | 出力 512・max_tokens | 出力 712・end_turn |
+    | 会話 1 往復目 | 出力 512・max_tokens | 出力 461・end_turn |
+    | 会話 2 往復目 | 入力 542・出力 512・max_tokens | 入力 490・出力 530・end_turn |
+    | 会話 3 往復目 | 入力 1,073・出力 230・end_turn | 入力 1,038・出力 489・end_turn |
+
+  - 上限で切れた回答が 6 回中 4 回 → 0 回になった。上限を超えていた回答は 598・712 トークンで、1024 までは届かなかった
+  - 出力の平均は 449 → 533 トークンに増えた（前は上限で切られていた分が、最後まで出るようになった）。月額試算（20,000 回、入力 544）に当てはめると、出力 512 → 533 で $3.11 → 約 $3.21／月。費用の増え方は小さい
+  - 変更後の実行時間は 2.8〜5.1 秒（最初の 1 回は新しいコードの初回起動を含む）。出力が長くなる分、待ち時間も少し延びる
+  - 回答が長くなるので、会話を続けたときに次の質問の入力も増える。上限を上げると、1 回の費用だけでなく、その後の会話の費用も増える
 - 戻し方と、戻した結果：
+  - 戻し方：`git restore simplechat/lambda/index.py` でコードを元に戻し、もう一度 `terraform plan` → `apply` すれば、`source_code_hash` が元の値に戻る（plan は `1 to change` になるはず）
+  - 実際には、この後すぐ片付け（`terraform destroy`）をすることにしたので、コードだけを `git restore` で元に戻し（`git status` で変更なしを確認）、AWS 側はアプリごと削除した。そのため、発展1・発展2 には進んでいない
 
 ### 発展1 の記録
 
@@ -128,6 +194,7 @@
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+- 片付けの状況：済（2026-12-05）。基礎と実装まで進めたところで片付けた（発展1・発展2 は行っていない）
+- `terraform destroy` の最後の行：`Apply complete! Resources: 0 added, 0 changed, 36 destroyed.`（`terraform plan -destroy -out=destroy.tfplan` で削除の対象が 36 件だけ〔`Plan: 0 to add, 0 to change, 36 to destroy.`〕であることを確かめてから、その計画を適用した）
+- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：`バケット simplechat-tfstate-<ACCOUNT_ID>-us-east-1 を削除しました。`（過去の版 11 件・削除マーカー 6 件も削除）
+- 残っていないことの確認：管理画面の代わりに AWS CLI で、名前が `simplechat` で始まる S3 バケット・Lambda・API Gateway・Cognito のユーザープール、CloudFront のディストリビューション、`/aws/lambda/simplechat` のロググループが、すべて 0 件であることを確かめた
