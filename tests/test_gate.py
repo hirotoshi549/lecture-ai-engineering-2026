@@ -94,3 +94,29 @@ def test_regression_cases_are_well_formed():
         assert c["question"].strip()
         assert isinstance(c["expect_lecture"], int) and 1 <= c["expect_lecture"] <= 13
     json.dumps(cases, ensure_ascii=False)
+
+
+# 第8回 宿題（実装）: 出典に書いたページが、検索で取得したページに含まれるか
+def test_cited_pages_are_extracted_from_various_forms():
+    assert gate.cited_pages("（第2回・PDF p.51, p.52）") == {(2, 51), (2, 52)}
+    assert gate.cited_pages("第3回・PDF p.13、39、40") == {(3, 13), (3, 39), (3, 40)}
+    assert gate.cited_pages("（第2回・PDF p.52）と（第3回・PDF p.12）") == {(2, 52), (3, 12)}
+    assert gate.cited_pages("第1回・PDF p.37、3つの工程") == {(1, 37)}  # 「3つ」はページではない
+    assert gate.cited_pages("出典なし") == set()
+
+
+def test_cited_pages_rule():
+    searched = ["search_materials"]
+    ok = gate.check_answer("固定します（第2回・PDF p.52）", searched, [], 2, {(2, 52)})
+    assert ok["cited_pages_retrieved"]
+    ng = gate.check_answer("固定します（第2回・PDF p.99）", searched, [], 2, {(2, 52)})
+    assert not ng["cited_pages_retrieved"]
+    # 複数ページのうち 1 つでも取得していなければ不合格
+    assert not gate.check_answer("第2回・PDF p.51, p.52", searched, [], 2, {(2, 52)})["cited_pages_retrieved"]
+
+
+def test_case_fails_when_citing_page_not_retrieved(monkeypatch):
+    monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
+    r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.99）"))
+    assert r["checks"]["citation"] and not r["checks"]["cited_pages_retrieved"]
+    assert not r["passed"]
