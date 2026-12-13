@@ -2,7 +2,7 @@
 
 ## 演習
 
-- 使ったモデル・設定（`result.json` の `config` から）：`Qwen/Qwen3.5-0.8B`（revision `2fc0636…`）、LoRA（量子化なし）、`num_train_epochs` 20、`lr` 2e-4、`lora_r` 16、`lora_alpha` 32、`warmup_steps` 6、`seed` 42、`max_seq_len` 512、`max_new_tokens` 96、貪欲生成（`do_sample: False`）。Colab T4、transformers 5.18.0 / peft 0.21.1 / trl 1.14.2 / torch 2.11.0+cu130
+- 使ったモデル・設定（`result.json` の `config` から）：`Qwen/Qwen3.5-0.8B`（revision `2fc0636…`）、LoRA（量子化なし）、`num_train_epochs` 20、`lr` 2e-4、`lora_r` 16、`lora_alpha` 32、`warmup_steps` 6、`seed` 42、`max_seq_len` 512、`max_new_tokens` 96、貪欲生成（`do_sample: False`）。T4 GPU、transformers 5.18.0 / peft 0.21.1 / trl 1.14.2 / torch 2.11.0+cu130
 - 自分で学習を実行したか（`executed_training_myself`）：はい（T4 GPU でセクション 0〜7 を実行。学習は 40 ステップ・230 秒、loss 1.56 → 0.014、学習したパラメータ 6,389,760（全体の 0.842%））
 - 学習前：`format_rate` = 0.095（2/21） / `content_rate` = 0.0（0/21）
 - 学習後：`format_rate` = 1.0（21/21） / `content_rate` = 0.905（19/21）
