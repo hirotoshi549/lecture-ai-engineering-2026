@@ -2,8 +2,8 @@
 
 ## 演習
 
-- 使ったモデル・設定（`result.json` の `config` から）：`Qwen/Qwen3.5-0.8B`（revision `2fc0636…`）、LoRA（量子化なし）、`num_train_epochs` 20、`lr` 2e-4、`lora_r` 16、`lora_alpha` 32、`warmup_steps` 6、`seed` 42、`max_seq_len` 512、`max_new_tokens` 96、貪欲生成（`do_sample: False`）。Colab T4、transformers 5.18.0 / peft 0.21.1 / trl 1.14.2 / torch 2.11.0+cu130
-- 自分で学習を実行したか（`executed_training_myself`）：はい（自分の Colab T4 でセクション 0〜7 を実行。学習は 40 ステップ・230 秒、loss 1.56 → 0.014、学習したパラメータ 6,389,760（全体の 0.842%））
+- 使ったモデル・設定（`result.json` の `config` から）：`Qwen/Qwen3.5-0.8B`（revision `2fc0636…`）、LoRA（量子化なし）、`num_train_epochs` 20、`lr` 2e-4、`lora_r` 16、`lora_alpha` 32、`warmup_steps` 6、`seed` 42、`max_seq_len` 512、`max_new_tokens` 96、貪欲生成（`do_sample: False`）。T4 GPU、transformers 5.18.0 / peft 0.21.1 / trl 1.14.2 / torch 2.11.0+cu130
+- 自分で学習を実行したか（`executed_training_myself`）：はい（T4 GPU でセクション 0〜7 を実行。学習は 40 ステップ・230 秒、loss 1.56 → 0.014、学習したパラメータ 6,389,760（全体の 0.842%））
 - 学習前：`format_rate` = 0.095（2/21） / `content_rate` = 0.0（0/21）
 - 学習後：`format_rate` = 1.0（21/21） / `content_rate` = 0.905（19/21）
 - 退行した質問：なし（`regressed` は空）
@@ -34,7 +34,7 @@
 - 取り組んだレベル：発展
 
 - 変えた設定やデータ：
-  - ノートブック：`notebooks/lora_glossary_tuning.ipynb`（演習のノートブックを元に作成。Colab T4 で自分で実行）。結果は `lectures/02/homework/result.json`
+  - ノートブック：`notebooks/lora_glossary_tuning.ipynb`（演習のノートブックを元に作成し、T4 GPU で実行）。結果は `lectures/02/homework/result.json`
   - 学習データ：`scripts/make_sft_dataset.py` をそのまま実行して作った `glossary_sft.jsonl`（講座 repo `fae899a` の用語集 58 語 × 2 テンプレート ＝ 116 件、`messages` 形式、system なし）
   - 設定：`num_train_epochs` 20 → 8（116 件 ÷ 1 ステップ 8 件で 120 ステップ）、`max_new_tokens` 96 → 160（定義文が切れないように）。モデル・revision・`lr`・`lora_r`・`lora_alpha`・`seed`・貪欲生成・ライブラリの版は演習と同じ
   - 評価の質問（自作 35 問）：
