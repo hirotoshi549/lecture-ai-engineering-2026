@@ -16,7 +16,7 @@
   - `make_quiz(lecture: int)`：指定した回の用語から 1 つをランダムに選び、`{"lecture", "term", "question", "answer"}` の JSON を返す（問題は「『用語』とはどういう意味ですか？」、答えは用語集の定義）。用語のない回を指定したら、用語がある回の一覧を返す
   - docstring には「利用者が理解を確かめる問題を求めたときに使う」「用語の意味の説明を求められたときは search_glossary を使い、このツールは使わない」「answer は利用者が解答してから見せる（問題と同時に答えを出さない）」と書いた
   - 実行すると第2回から「PEFT」が選ばれ、エージェントは答えを伏せて問題だけを出し、「答えを考えたら教えてください」と返した。docstring の「答えを同時に出さない」が守られていた（1 回の実行で確認）
-  - テスト：`tests/test_tools.py` に make_quiz の 2 件、`tests/test_agent.py` に登録と結果がモデルに戻ることの 1 件を追加。`uv run pytest -q` で 18 件すべて成功（手元と Codespaces の両方）
+  - テスト：`tests/test_tools.py` に make_quiz の 2 件、`tests/test_agent.py` に登録と結果がモデルに戻ることの 1 件を追加。`uv run pytest -q` で 18 件すべて成功
   - 宿題の ADK 版（`adk_agent/glossary_agent/agent.py`）の `tools` にも make_quiz を加えた（宿題の比較の実行は make_quiz 追加前に行った）
 
 ## 宿題
@@ -24,7 +24,7 @@
 - 取り組んだレベル：発展（a）Google ADK で作り直す
 - やったこと：
   - `adk_agent/glossary_agent/agent.py` と `__init__.py` を作り、演習と同じ `INSTRUCTIONS`（`app.agent` から import）とツール（`search_glossary`・`get_lecture_summary`）で ADK の `Agent` を組み立てた。`app/` のファイルは変えていない
-  - Codespaces（lec03 ブランチ、google-adk 2.14.0）で、演習の `app.agent --trace` と `adk run` に同じ 3 問を投げた。ADK 側は `--jsonl` を付けてツール呼び出しもイベントとして記録した
+  - lec03 ブランチ（google-adk 2.14.0）で、演習の `app.agent --trace` と `adk run` に同じ 3 問を投げた。ADK 側は `--jsonl` を付けてツール呼び出しもイベントとして記録した
   - 実行ログ：`lectures/03/homework/pydantic_q{1,2,3}.txt`、`lectures/03/homework/adk_q{1,2,3}.jsonl`
 - 結果：
 
